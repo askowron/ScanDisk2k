@@ -19,5 +19,7 @@ Mapa pokazuje stan każdego fragmentu dysku, ekran „Więcej" profil prędkośc
 
 Klawisze `+` i `-` zmieniają wielkość tekstu, a z nią dokładność mapy.
 
+Klawisz `K` przełącza motyw: klasyczny (niebiesko-szary ScanDisk) lub nocny (czarne tło, w stylu btop). Wybór jest zapisywany w `%APPDATA%\ScanDisk2k.cfg`.
+
 Kod: `win.rs` (dyski, S.M.A.R.T.), `fs.rs` (partycje, systemy plików), `scan.rs` (skan), `bench.rs` (testy), `gfx.rs` (ekran tekstowy), `ui.rs` (logika), `draw.rs` (wygląd).
 Font: zrzut IBM VGA 8x16 z pakietu neovision-core (MIT, `assets/VGA-FONT-LICENCE.txt`), polskie znaki dorysowane w `gfx.rs`.

@@ -75,11 +75,21 @@ fn main() {
     w.set_target_fps(30);
 
     let mut app = App::new(fixed);
+    // jedyne ustawienie programu: motyw kolorów
+    let cfg = std::env::var_os("APPDATA").map(|d| std::path::Path::new(&d).join("ScanDisk2k.cfg"));
+    app.night = cfg.as_ref().and_then(|p| std::fs::read_to_string(p).ok()).is_some_and(|t| t.trim() == "night");
+    let mut saved = app.night;
     let mut buf = vec![];
     let mut last: Option<(Screen, (usize, usize), usize)> = None;
     let mut down = false;
     while w.is_open() && !app.quit {
         app.tick();
+        if app.night != saved {
+            saved = app.night;
+            if let Some(p) = &cfg {
+                let _ = std::fs::write(p, if saved { "night" } else { "classic" });
+            }
+        }
         let size = w.get_size();
         zoom = zoom.min(Screen::layout(size.0, size.1, zoom).0.max(1));
         (_, app.w, app.h, _, _) = Screen::layout(size.0, size.1, zoom);

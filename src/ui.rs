@@ -51,6 +51,7 @@ pub enum Act {
     Demo,
     Refresh,
     Mode,
+    Theme,
     Check,
     Start,
     Pause,
@@ -78,6 +79,8 @@ pub struct App {
     pub sel: usize,
     top: usize,
     pub mode: Mode,
+    /// motyw nocny (czarne tło) zamiast niebiesko-szarego
+    pub night: bool,
     pub admin: bool,
     pub quit: bool,
     pub shared: Option<Shared>,
@@ -186,6 +189,7 @@ impl App {
             sel: 0,
             top: 0,
             mode: Mode::Full,
+            night: false,
             admin,
             quit: false,
             shared: None,
@@ -266,6 +270,7 @@ impl App {
                 self.refresh();
             }
             Act::Refresh => self.refresh(),
+            Act::Theme => self.night = !self.night,
             Act::Mode => self.mode = self.mode.next(),
             Act::Check => {
                 let Some((d, _)) = self.target() else { return };
@@ -373,6 +378,8 @@ impl App {
             Key::Char(c) => {
                 if let Some(&(_, a)) = self.buttons.iter().find(|b| b.0 == c) {
                     self.act(a);
+                } else if c == 'K' {
+                    self.act(Act::Theme);
                 }
             }
             _ if self.view == View::Select => {
@@ -526,11 +533,19 @@ mod tests {
         wait("70%", || sh.lock().unwrap().percent() > 70.0);
         a.key(Key::Char('?'));
         shot(&mut a, "scan");
+        a.key(Key::Char('K'));
+        assert!(a.night);
+        shot(&mut a, "scan_night");
+        a.key(Key::Char('K'));
+        assert!(!a.night);
         (a.w, a.h) = (MIN_W, MIN_H);
         shot(&mut a, "scan_min");
         (a.w, a.h) = (231, 75);
         a.view = View::Monitor;
         shot(&mut a, "monitor_max");
+        (a.w, a.h, a.night) = (160, 66, true);
+        shot(&mut a, "monitor_night");
+        a.night = false;
         (a.w, a.h) = (MIN_W, MIN_H);
         shot(&mut a, "monitor_min");
         a.view = View::Scan;
@@ -556,6 +571,9 @@ mod tests {
         a.tick();
         assert_eq!(a.view, View::Summary);
         shot(&mut a, "summary");
+        a.night = true;
+        shot(&mut a, "summary_night");
+        a.night = false;
         a.key(Key::Char('L'));
         shot(&mut a, "errors");
         let g = sh.lock().unwrap().clone();
@@ -572,6 +590,9 @@ mod tests {
         shot(&mut a, "tests_run");
         wait("koniec testów", || b.lock().unwrap().end);
         shot(&mut a, "tests");
+        a.night = true;
+        shot(&mut a, "tests_night");
+        a.night = false;
         (a.w, a.h) = (MIN_W, MIN_H);
         shot(&mut a, "tests_min");
         let b = b.lock().unwrap();
@@ -592,6 +613,8 @@ mod tests {
         shot(&mut a, "real_select");
         (a.w, a.h) = (160, 66);
         shot(&mut a, "real_select_big");
+        a.night = true;
+        shot(&mut a, "real_select_night");
         for d in &a.disks {
             println!("{d:#?}");
         }

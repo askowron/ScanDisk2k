@@ -15,7 +15,7 @@ fn tile(c: &Cell) -> (char, u8, u8) {
     match c.state {
         State::Todo => (body, LCYAN, BLACK),
         State::Skipped => ('·', DARK, BLACK),
-        State::Ok => (body, YELLOW, BLACK),
+        State::Ok => (body, TESTED, BLACK),
         State::Slow => (body, PINK, BLACK),
         State::Weak => ('R', WHITE, 2),
         State::Bad => ('B', LRED, BLACK),
@@ -26,34 +26,101 @@ fn tile(c: &Cell) -> (char, u8, u8) {
 fn ink(l: u8) -> u8 {
     [2, BROWN, RED][l.min(2) as usize]
 }
-fn lat_color(ms: f64) -> u8 {
-    if ms < 50.0 { LGREEN } else if ms < 150.0 { YELLOW } else { LRED }
+fn score_ramp(v: u8) -> u8 {
+    if v >= 80 { LEAF } else if v >= 50 { AMBER } else { REDS }
 }
 /// Pozycja czasu odpowiedzi na skali logarytmicznej 50 µs – 1 s.
 fn lat_frac(ms: f64) -> f64 {
     ((ms / 0.05).max(1.0).ln() / (1000f64 / 0.05).ln()).clamp(0.05, 1.0)
 }
 
-/// Poziomy wskaźnik z dokładnością do pół znaku.
-fn gauge(s: &mut Screen, x: usize, y: usize, w: usize, v: f64, c: u8) {
-    let k = (v.clamp(0.0, 1.0) * w as f64 * 2.0).round() as usize;
+/// Poziomy wskaźnik z kwadratów; kolor przechodzi przez gradient `ramp`.
+fn gauge(s: &mut Screen, x: usize, y: usize, w: usize, v: f64, ramp: u8) {
+    let v = v.clamp(0.0, 1.0);
+    let k = if v > 0.0 { ((v * w as f64).round() as usize).max(1) } else { 0 };
     for i in 0..w {
-        let ch = if k >= i * 2 + 2 { '█' } else if k == i * 2 + 1 { '▌' } else { '·' };
-        s.put(x + i, y, ch, if ch == '·' { DARK } else { c }, BLACK);
+        s.put(x + i, y, '■', if i < k { shade(ramp, i as f64 / (w - 1).max(1) as f64) } else { HOLE }, BLACK);
     }
 }
-fn score_color(v: u8) -> u8 {
-    if v >= 80 { LGREEN } else if v >= 50 { YELLOW } else { LRED }
-}
 
-/// Wykres słupkowy z półbloków; `v` to pary (wysokość 0..1, kolor).
-fn plot(s: &mut Screen, x: usize, y: usize, h: usize, v: &[(f64, u8)], bg: u8) {
-    for (i, &(a, c)) in v.iter().enumerate() {
+/// Wykres słupkowy z półbloków; `v` to pary (wysokość 0..1, gradient).
+fn plot(s: &mut Screen, x: usize, y: usize, h: usize, v: &[(f64, u8)]) {
+    for (i, &(a, ramp)) in v.iter().enumerate() {
         let k = if a > 0.0 { ((a * 2.0 * h as f64).round() as usize).max(1) } else { 0 };
         for r in 0..h {
             let ch = if k >= r * 2 + 2 { '█' } else if k == r * 2 + 1 { '▄' } else { ' ' };
-            s.put(x + i, y + h - 1 - r, ch, c, bg);
+            s.put(x + i, y + h - 1 - r, ch, shade(ramp, r as f64 / (h - 1).max(1) as f64), BLACK);
         }
+    }
+}
+
+/// Połowa wykresu lustrzanego: słupki rosną od wiersza `y` w górę albo w dół,
+/// najnowsze przy prawej krawędzi, końcówki cieniowane.
+fn wave(s: &mut Screen, x: usize, y: usize, w: usize, h: usize, v: &[f64], ramp: u8, up: bool) {
+    let v = &v[v.len().saturating_sub(w)..];
+    for (i, a) in v.iter().enumerate() {
+        for r in 0..h {
+            let part = (a * h as f64 - r as f64).max(if r == 0 { 0.1 } else { 0.0 });
+            let ch = match part {
+                p if p >= 0.95 => '█',
+                p if p >= 0.65 => '▓',
+                p if p >= 0.35 => '▒',
+                p if p >= 0.05 => '░',
+                _ => break,
+            };
+            let c = shade(ramp, r as f64 / (h - 1).max(1) as f64);
+            s.put(x + w - v.len() + i, if up { y - r } else { y + r }, ch, c, BLACK);
+        }
+    }
+}
+
+/// Prędkość w górę, czas odpowiedzi w dół od osi; zwraca ostatni pomiar.
+fn live(s: &mut Screen, x: usize, y: usize, w: usize, h: usize, g: &Scan) -> (f64, f64) {
+    let v: Vec<(f64, f64)> = g.recent.iter().skip(g.recent.len().saturating_sub(w)).copied().collect();
+    let top = v.iter().fold(1.0, |a, p| p.1.max(a));
+    let up: Vec<f64> = v.iter().map(|p| p.1 / top).collect();
+    let down: Vec<f64> = v.iter().map(|p| lat_frac(p.0)).collect();
+    wave(s, x, y + h / 2 - 1, w, h / 2, &up, COOL, true);
+    wave(s, x, y + h / 2, w, h / 2, &down, ROSE, false);
+    v.last().copied().unwrap_or_default()
+}
+
+/// Tytuł wpięty w ramkę: ┐tytuł┌
+fn tab(s: &mut Screen, x: usize, y: usize, t: &str, fg: u8, line: u8, bg: u8) {
+    let n = t.chars().count();
+    s.put(x, y, '┐', line, bg);
+    s.text(x + 1, y, t, fg, bg);
+    s.put(x + 1 + n, y, '┌', line, bg);
+}
+/// Czarny panel w kolorowej ramce.
+fn panel(s: &mut Screen, x: usize, y: usize, w: usize, h: usize, title: &str, line: u8) {
+    s.frame(x, y, w, h, false, line, BLACK);
+    tab(s, x + 2, y, title, WHITE, line, BLACK);
+}
+
+/// Motyw nocny: przekłada kolory okien ScanDiska na czarne tło.
+fn night(s: &mut Screen) {
+    s.night = true;
+    for c in &mut s.cells {
+        let line = "─│┌┐└┘├┤┬┴".contains(c.c);
+        (c.fg, c.bg) = match (c.fg, c.bg) {
+            (f, GRAY) => (
+                match f {
+                    WHITE if line => OLIVE,
+                    BLACK => TEXT,
+                    BLUE => LABEL,
+                    2 => LGREEN,
+                    BROWN => YELLOW,
+                    RED => LRED,
+                    f => f,
+                },
+                BLACK,
+            ),
+            (LCYAN, BLUE) if line => (INDIGO, BLACK),
+            (f, BLUE) => (f, BLACK),
+            (f, DARK) => (f, HOLE),
+            k => k,
+        };
     }
 }
 
@@ -94,7 +161,7 @@ impl App {
             let f = if on { WHITE } else { GRAY };
             s.text(x, y, &format!("{} {label} {}", if on { '◄' } else { '<' }, if on { '►' } else { '>' }), f, DARK);
             if let Some(p) = label.chars().position(|c| c.to_ascii_uppercase() == *hot) {
-                s.put(x + 2 + p, y, label.chars().nth(p).unwrap(), if on { YELLOW } else { WHITE }, DARK);
+                s.put(x + 2 + p, y, label.chars().nth(p).unwrap(), if self.night { LRED } else if on { YELLOW } else { WHITE }, DARK);
             }
             self.buttons.push((*hot, *act));
             self.hits.push(Hit { x, y, w, act: *act });
@@ -117,6 +184,22 @@ impl App {
     }
 
     pub fn draw(&mut self) -> Screen {
+        let mut s = self.screen();
+        // pasek górny: nazwa, zegar i przełącznik motywu
+        let w = self.w;
+        s.fill(2, 0, w - 5, 1, '─', LCYAN, BLUE);
+        tab(&mut s, 4, 0, "ScanDisk 2k", WHITE, LCYAN, BLUE);
+        tab(&mut s, w / 2 - 6, 0, &now()[11..], WHITE, LCYAN, BLUE);
+        tab(&mut s, w - 13, 0, "Kolory", GRAY, LCYAN, BLUE);
+        s.put(w - 12, 0, 'K', if self.night { LRED } else { YELLOW }, BLUE);
+        self.hits.push(Hit { x: w - 12, y: 0, w: 6, act: Act::Theme });
+        if self.night {
+            night(&mut s);
+        }
+        s
+    }
+
+    fn screen(&mut self) -> Screen {
         self.hits.clear();
         self.buttons.clear();
         match self.view {
@@ -193,7 +276,7 @@ impl App {
             let y = 3 + n - self.top;
             let d = &self.disks[di];
             let on = n == self.sel;
-            let bg = if on { BLUE } else { GRAY };
+            let bg = if on { SELECT } else { GRAY };
             let f = |c: u8| if on { WHITE } else { c };
             s.fill(3, y, w - 7, 1, ' ', BLACK, bg);
             let mut meter = |v: f64, c: u8, t: String| {
@@ -204,7 +287,7 @@ impl App {
                 let p = &d.parts[pi];
                 if let Some(fr) = p.free.filter(|_| p.len > 0) {
                     let u = 1.0 - fr as f64 / p.len as f64;
-                    meter(u, if u > 0.9 { LRED } else { LCYAN }, format!("{:.0}%", u * 100.0));
+                    meter(u, HEAT, format!("{:.0}%", u * 100.0));
                 }
                 s.text(5, y, if pi + 1 == d.parts.len() { "└─" } else { "├─" }, f(DARK), bg);
                 let nm = if p.label.is_empty() { if p.name.is_empty() { &p.kind } else { &p.name } } else { &p.label };
@@ -214,7 +297,7 @@ impl App {
                 s.right(end - 15, y, &size(p.len), f(BLACK), bg);
             } else {
                 match d.health.score() {
-                    Some(v) => meter(v as f64 / 100.0, score_color(v), v.to_string()),
+                    Some(v) => meter(v as f64 / 100.0, score_ramp(v), v.to_string()),
                     None => s.text(end - 12, y, "brak danych", f(DARK), bg),
                 }
                 s.text(4, y, &cut(&format!("■ {}  {}", d.title, d.model), end - 42), f(BLUE), bg);
@@ -296,12 +379,11 @@ impl App {
                 s.text(21 + gw, y, &t, c, GRAY);
             };
             let sc = hl.score();
-            line(5, "Indeks", sc.map(|x| (x as f64 / 100.0, score_color(x))), sc.map_or("-".into(), |x| format!("{x}/100")), BLACK);
+            line(5, "Indeks", sc.map(|x| (x as f64 / 100.0, score_ramp(x))), sc.map_or("-".into(), |x| format!("{x}/100")), BLACK);
             let life = hl.wear.map(|w| 100u8.saturating_sub(w));
-            line(6, "Żywotność SSD", life.map(|x| (x as f64 / 100.0, score_color(x))), life.map_or("-".into(), |x| format!("{x}%")), BLACK);
+            line(6, "Żywotność SSD", life.map(|x| (x as f64 / 100.0, score_ramp(x))), life.map_or("-".into(), |x| format!("{x}%")), BLACK);
             let t = hl.temp;
-            let tc = |t: i32| if t < 50 { LGREEN } else if t < 65 { YELLOW } else { LRED };
-            line(7, "Temperatura", t.map(|t| (t as f64 / 90.0, tc(t))), t.map_or("-".into(), |t| format!("{t} °C")), BLACK);
+            line(7, "Temperatura", t.map(|t| (t as f64 / 90.0, HEAT)), t.map_or("-".into(), |t| format!("{t} °C")), BLACK);
             s.text(5, 8, "Ocena SMART", BLUE, GRAY);
             s.text(20, 8, v, if hl.known { ink(l) } else { DARK }, GRAY);
             self.rule(&mut s, 2, 9, w - 5);
@@ -344,7 +426,7 @@ impl App {
             "Program niczego nie naprawia ani nie zapisuje na badanym dysku. Najpierw",
             "kopia danych! Potem np. chkdsk X: /r (NTFS) lub fsck (Linux).",
             "",
-            "Klawisze: strzałki, Enter, Esc, wyróżnione litery, + i - (wielkość tekstu).",
+            "Klawisze: strzałki, Enter, Esc, litery, + i - (tekst), K (motyw kolorów).",
         ]
         .iter()
         .enumerate()
@@ -362,8 +444,6 @@ impl App {
     fn draw_checks(&mut self) -> Screen {
         let (w, h) = (self.w, self.h);
         let mut s = Screen::new(w, h, BLUE);
-        s.text(4, 1, "ScanDisk 2k", WHITE, BLUE);
-        s.fill(2, 2, w - 5, 1, '─', LCYAN, BLUE);
         let name = self.target().map(|(d, p)| Scan::new(d, p, self.mode, 1).title).unwrap_or_default();
         s.text(4, 4, "ScanDisk sprawdza teraz następujące obszary:", WHITE, BLUE);
         s.text(4, 5, &cut(&name, w - 8), YELLOW, BLUE);
@@ -399,6 +479,9 @@ impl App {
         s.text(4, h - 2, &t, LCYAN, BLUE);
         let x = 19.max(t.chars().count() + 6);
         let bw = w - 3 - x;
+        if self.night {
+            return gauge(s, x, h - 2, bw, pct / 100.0, SKY);
+        }
         s.fill(x, h - 2, bw, 1, '▒', GRAY, BLUE);
         s.fill(x, h - 2, (pct / 100.0 * bw as f64) as usize, 1, '█', YELLOW, BLUE);
     }
@@ -416,7 +499,7 @@ impl App {
         s.put(xp, h - 7, '┴', WHITE, GRAY);
 
         // mapa: pola z pamięci sklejone do liczby miejsc na ekranie
-        let lh = 3 + (h - MIN_H) / 12; // wysokość wyświetlacza
+        let lh = (4 + (h - MIN_H) / 6) & !1; // wysokość wyświetlacza
         let (mw, mh) = (xp - 5, h - 12 - lh);
         let n = (mw * mh).min(g.cells.len());
         for i in 0..n {
@@ -441,12 +524,11 @@ impl App {
         // wyświetlacz: czas odpowiedzi na żywo
         let ly = 3 + mh;
         self.rule(&mut s, 2, ly - 1, xp - 1);
-        s.text(4, ly - 1, " Czas odpowiedzi ", WHITE, GRAY);
+        tab(&mut s, 5, ly - 1, "Prędkość ▲ ▼ czas odpowiedzi", WHITE, WHITE, GRAY);
         s.fill(4, ly, mw, lh, ' ', DARK, BLACK);
-        s.right(4 + mw, ly, "1 s", DARK, BLACK);
-        let skip = g.recent.len().saturating_sub(mw - 4);
-        let v: Vec<(f64, u8)> = g.recent.iter().skip(skip).map(|&m| (lat_frac(m), lat_color(m))).collect();
-        plot(&mut s, 4, ly, lh, &v, BLACK);
+        let now = live(&mut s, 4 + 10, ly, mw - 10, lh, &g);
+        s.text(5, ly, &speed(now.1), LBLUE, BLACK);
+        s.text(5, ly + lh - 1, &ms(now.0), PINK, BLACK);
         s.text(4, ly + lh, &format!("LBA {}", num((g.start + g.pos) / 512)), BLUE, GRAY);
         let l = format!("99% poniżej {}", ms(g.lat.pct(0.99)));
         s.right(4 + mw, ly + lh, &l, BLUE, GRAY);
@@ -491,9 +573,9 @@ impl App {
         kv(20, "Do końca", if g.end.is_some() { "-".into() } else { g.eta().map_or("-".into(), time) });
         kv(21, "Prędkość", speed(g.speed));
         kv(23, "Temperatura", g.temp.map_or("-".into(), |t| format!("{t} °C")));
-        gauge(&mut s, x, 22, 24, g.speed / g.max.max(g.speed).max(1.0), LGREEN);
+        gauge(&mut s, x, 22, 24, g.speed / g.max.max(g.speed).max(1.0), COOL);
         let t = g.temp.unwrap_or(0);
-        gauge(&mut s, x, 24, 24, t as f64 / 90.0, if t < 50 { LGREEN } else if t < 65 { YELLOW } else { LRED });
+        gauge(&mut s, x, 24, 24, t as f64 / 90.0, HEAT);
         // na wyższym ekranie zostaje miejsce na ostatnie błędy
         if h > 40 {
             s.text(x, 27, "Ostatnie błędy (LBA)", BLUE, GRAY);
@@ -523,29 +605,26 @@ impl App {
         ]);
     }
 
-    /// Szczegóły pracy dysku, z ukłonem w stronę SpinRite'a.
+    /// Szczegóły pracy dysku w czterech panelach.
     fn draw_monitor(&mut self) -> Screen {
         let (w, h) = (self.w, self.h);
         let mut s = Screen::new(w, h, BLUE);
         let Some(sh) = &self.shared else { return s };
         let g = sh.lock().unwrap().clone();
         let paused = self.ctl.pause.load(Relaxed);
-        s.frame(1, 0, w - 3, h - 7, false, WHITE, BLUE);
-        let line = |s: &mut Screen, y: usize| {
-            s.fill(1, y, w - 3, 1, '─', WHITE, BLUE);
-            s.put(1, y, '├', WHITE, BLUE);
-            s.put(w - 3, y, '┤', WHITE, BLUE);
-        };
-        s.text(3, 1, &cut(&g.title, w / 2 - 6), LGREEN, BLUE);
-        s.text(w / 2, 1, "Monitor pracy dysku", WHITE, BLUE);
-        // wskaźnik aktywności: dwa klocki krążące wokół środka
-        let ph = if paused { 0 } else { self.born.elapsed().as_millis() as usize / 200 % 4 };
-        s.text(w - 13, 1, ["█▄▄ · ▀▀█", "▄▄▄ • ▀▀▀", "▄▄█ · █▀▀", "▀▀▀ • ▄▄▄"][ph], LCYAN, BLUE);
-        line(&mut s, 2);
+        let pw = w - 3;
+        let avg = g.average();
+        // panel na żywo tylko na wyższym ekranie; na małym jest obok mapy
+        let lv = if h >= 44 { (8 + (h - 44) / 3) & !1 } else { 0 };
+        let gh = h - 26 - lv;
 
         // profil prędkości wzdłuż dysku
-        let (gx, gw) = (10, w - 15);
-        let gh = h - 26;
+        panel(&mut s, 1, 1, pw, gh + 4, "Profil prędkości", OLIVE);
+        tab(&mut s, 21, 1, &cut(&g.title, w - 40), LABEL, OLIVE, BLACK);
+        // wskaźnik aktywności: dwa klocki krążące wokół środka
+        let ph = if paused { 0 } else { self.born.elapsed().as_millis() as usize / 200 % 4 };
+        tab(&mut s, w - 15, 1, ["█▄▄ · ▀▀█", "▄▄▄ • ▀▀▀", "▄▄█ · █▀▀", "▀▀▀ • ▄▄▄"][ph], LCYAN, OLIVE, BLACK);
+        let (gx, gw) = (10, w - 14);
         let gn = g.graph.len();
         let v: Vec<f64> = (0..gw)
             .map(|i| {
@@ -556,74 +635,90 @@ impl App {
             })
             .collect();
         let top = v.iter().cloned().fold(1.0, f64::max);
-        let avg = g.average();
-        s.text(3, 3, "Profil prędkości wzdłuż dysku", YELLOW, BLUE);
-        let cols: Vec<(f64, u8)> = v.iter().map(|&a| (a / top, if a < avg * 0.5 { LRED } else if a < avg * 0.8 { YELLOW } else { LCYAN })).collect();
-        plot(&mut s, gx, 4, gh, &cols, BLUE);
+        let cols: Vec<(f64, u8)> = v.iter().map(|&a| (a / top, if a < avg * 0.5 { REDS } else if a < avg * 0.8 { AMBER } else { SKY })).collect();
+        plot(&mut s, gx, 2, gh, &cols);
         for r in 0..gh {
-            s.put(gx - 1, 4 + r, if r % 3 == 0 { '┤' } else { '│' }, LGREEN, BLUE);
+            s.put(gx - 1, 2 + r, if r % 3 == 0 { '┤' } else { '│' }, OLIVE, BLACK);
             if r % 3 == 0 {
-                s.right(gx - 1, 4 + r, &format!("{:.0}", top / 1e6 * (gh - r) as f64 / gh as f64), LGREEN, BLUE);
-                for i in (0..gw).filter(|i| i % 4 == 0) {
-                    if s.cells[(4 + r) * w + gx + i].c == ' ' {
-                        s.put(gx + i, 4 + r, '·', LBLUE, BLUE);
+                s.right(gx - 1, 2 + r, &format!("{:.0}", top / 1e6 * (gh - r) as f64 / gh as f64), TEXT, BLACK);
+                for i in (0..gw).step_by(4) {
+                    if s.cells[(2 + r) * w + gx + i].c == ' ' {
+                        s.put(gx + i, 2 + r, '·', HOLE, BLACK);
                     }
                 }
             }
         }
-        s.text(3, 3 + gh, "MB/s", LGREEN, BLUE);
-        let ay = 4 + gh;
-        s.fill(gx, ay, gw, 1, '─', LGREEN, BLUE);
-        s.put(gx - 1, ay, '└', LGREEN, BLUE);
+        let ay = 2 + gh;
+        s.text(3, ay, "MB/s", DARK, BLACK);
+        s.fill(gx, ay, gw, 1, '─', OLIVE, BLACK);
+        s.put(gx - 1, ay, '└', OLIVE, BLACK);
         for k in 0..=4 {
-            s.put(gx + k * (gw - 1) / 4, ay, '┬', LGREEN, BLUE);
-            let t = size(g.len * k as u64 / 4);
             let x = gx + k * (gw - 1) / 4;
-            s.text(x.saturating_sub(t.chars().count() / 2).min(w - 4 - t.chars().count()), ay + 1, &t, LGREEN, BLUE);
+            s.put(x, ay, '┬', OLIVE, BLACK);
+            let t = size(g.len * k as u64 / 4);
+            let n = t.chars().count();
+            s.text(x.saturating_sub(n / 2).min(w - 3 - n), ay + 1, &t, TEXT, BLACK);
+        }
+
+        // ostatnie sekundy: prędkość w górę, czas odpowiedzi w dół
+        let ly = gh + 5;
+        if lv > 0 {
+            panel(&mut s, 1, ly, pw, lv, "Na żywo", INDIGO);
+            let bw = 27;
+            let ww = pw - bw - 4;
+            let last = live(&mut s, 3, ly + 1, ww, lv - 2, &g);
+            let seen = || g.recent.iter().rev().take(ww);
+            let bx = w - 3 - bw;
+            let mid = ly + (lv - 2) / 2;
+            let mut row = |y: usize, c: u8, k: &str, v: String| {
+                s.text(bx, y, k, c, BLACK);
+                s.right(bx + bw, y, &v, TEXT, BLACK);
+            };
+            row(mid - 1, LBLUE, "▲ Prędkość", speed(last.1));
+            row(mid, LBLUE, "▲ Szczyt", speed(seen().fold(0.0, |a, p| p.1.max(a))));
+            row(mid + 1, PINK, "▼ Odpowiedź", ms(last.0));
+            row(mid + 2, PINK, "▼ Szczyt", ms(seen().fold(0.0, |a, p| p.0.max(a))));
         }
 
         // rozkład czasów odpowiedzi
-        let hy = ay + 2;
-        line(&mut s, hy);
-        s.text(3, hy, " Rozkład czasów odpowiedzi ", WHITE, BLUE);
+        let hy = ly + lv;
+        panel(&mut s, 1, hy, pw, 8, "Rozkład czasów odpowiedzi", BRICK);
         let sum = g.hist.iter().sum::<u64>().max(1) as f64;
-        let bw = w - 38;
         for (i, n) in g.hist.iter().enumerate() {
-            let c = [LGREEN, LGREEN, LGREEN, YELLOW, PINK, LRED][i];
-            s.right(13, hy + 1 + i, HIST[i], LGREEN, BLUE);
+            s.right(13, hy + 1 + i, HIST[i], TEXT, BLACK);
             // skala logarytmiczna, żeby pojedyncze wolne odczyty też było widać
             let f = if *n == 0 { 0.0 } else { ((*n as f64).ln() + 1.0) / (sum.ln() + 1.0) };
-            gauge(&mut s, 14, hy + 1 + i, bw, f, c);
-            s.right(w - 13, hy + 1 + i, &num(*n), LCYAN, BLUE);
-            s.right(w - 4, hy + 1 + i, &format!("{:.2}%", *n as f64 * 100.0 / sum).replace('.', ","), LCYAN, BLUE);
+            gauge(&mut s, 14, hy + 1 + i, w - 38, f, [LEAF, LEAF, LEAF, AMBER, ROSE, REDS][i]);
+            s.right(w - 13, hy + 1 + i, &num(*n), TEXT, BLACK);
+            s.right(w - 4, hy + 1 + i, &format!("{:.2}%", *n as f64 * 100.0 / sum).replace('.', ","), LABEL, BLACK);
         }
 
         // liczby
-        let py = hy + 7;
-        line(&mut s, py);
+        let py = hy + 8;
+        panel(&mut s, 1, py, pw, 6, "Pomiary", OLIVE);
         let third = (w - 4) / 3;
         let mut put = |c: usize, r: usize, k: &str, v: String| {
             let x = 3 + c * third;
-            s.right(x + 11, py + 1 + r, k, LGREEN, BLUE);
-            s.put(x + 11, py + 1 + r, ':', LGREEN, BLUE);
-            s.right(x + third - 2, py + 1 + r, &v, LCYAN, BLUE);
+            s.text(x, py + 1 + r, k, LABEL, BLACK);
+            s.right(x + third - 3, py + 1 + r, &v, TEXT, BLACK);
         };
-        put(0, 0, "czas", time(g.elapsed));
-        put(0, 1, "do końca", g.eta().map_or("-".into(), time));
-        put(0, 2, "odczytano", size(g.read));
-        put(0, 3, "z", size(g.total));
-        put(1, 0, "teraz", speed(g.speed));
-        put(1, 1, "średnio", speed(avg));
-        put(1, 2, "min", speed(g.min));
-        put(1, 3, "maks", speed(g.max));
-        put(2, 0, "typowo", ms(g.lat.pct(0.5)));
+        put(0, 0, "Czas", time(g.elapsed));
+        put(0, 1, "Do końca", g.eta().map_or("-".into(), time));
+        put(0, 2, "Odczytano", size(g.read));
+        put(0, 3, "Z", size(g.total));
+        put(1, 0, "Teraz", speed(g.speed));
+        put(1, 1, "Średnio", speed(avg));
+        put(1, 2, "Min", speed(g.min));
+        put(1, 3, "Maks", speed(g.max));
+        put(2, 0, "Typowo", ms(g.lat.pct(0.5)));
         put(2, 1, "99%", ms(g.lat.pct(0.99)));
-        put(2, 2, "najdłużej", ms(g.lat.max));
-        put(2, 3, "temp./maks", format!("{}/{} °C", g.temp.unwrap_or(0), g.temp_max.unwrap_or(0)));
+        put(2, 2, "Najdłużej", ms(g.lat.max));
+        let t = |t: Option<i32>| t.map_or("-".to_string(), |t| t.to_string());
+        put(2, 3, "Temp./maks", format!("{}/{} °C", t(g.temp), t(g.temp_max)));
         for c in 1..3 {
-            s.fill(1 + c * third, py + 1, 1, 4, '│', WHITE, BLUE);
-            s.put(1 + c * third, py, '┬', WHITE, BLUE);
-            s.put(1 + c * third, h - 8, '┴', WHITE, BLUE);
+            s.fill(1 + c * third, py + 1, 1, 4, '│', OLIVE, BLACK);
+            s.put(1 + c * third, py, '┬', OLIVE, BLACK);
+            s.put(1 + c * third, py + 5, '┴', OLIVE, BLACK);
         }
         self.progress(&mut s, g.percent(), if paused { "WSTRZYMANO" } else { "" });
         self.scan_bar(&mut s, paused, ("Mapa", 'M', Act::Go(View::Scan)));
@@ -652,8 +747,8 @@ impl App {
             let note = if t.note.is_empty() { t.what } else { &t.note };
             s.text(6, y + 1, &cut(note, w - 12), if t.level == 2 { RED } else { DARK }, GRAY);
             match t.st {
-                St::Done => gauge(&mut s, gx, y, 16, t.gauge, [LGREEN, YELLOW, LRED][t.level as usize]),
-                St::Run => gauge(&mut s, gx, y, 16, t.progress, LCYAN),
+                St::Done => gauge(&mut s, gx, y, 16, t.gauge, [LEAF, AMBER, REDS][t.level as usize]),
+                St::Run => gauge(&mut s, gx, y, 16, t.progress, SKY),
                 _ => {}
             }
             let v = if t.st == St::Run { format!("{:.0}%", t.progress * 100.0) } else { t.value.clone() };
@@ -666,16 +761,20 @@ impl App {
         self.rule(&mut s, 2, y0 - 1, w - 5);
         let run = b.tests.iter().find(|t| t.st == St::Run);
         let cap = run.map_or("Przebieg".to_string(), |t| format!("Przebieg: {}", t.name));
-        s.text(4, y0 - 1, &format!(" {cap} [{}] ", b.unit), WHITE, GRAY);
+        tab(&mut s, 5, y0 - 1, &if b.unit.is_empty() { cap } else { format!("{cap} [{}]", b.unit) }, WHITE, WHITE, GRAY);
         s.fill(4, y0, pw, lh, ' ', DARK, BLACK);
         let from = b.series.len().saturating_sub(pw - 10);
         let v = &b.series[from..];
         let top = v.iter().cloned().fold(0.0, f64::max).max(1e-9);
-        let bars: Vec<(f64, u8)> = v
-            .iter()
-            .map(|&a| if b.unit == "ms" { (lat_frac(a), lat_color(a)) } else { (a / top, LGREEN) })
-            .collect();
-        plot(&mut s, 4, y0, lh, &bars, BLACK);
+        let (f, ramp): (Vec<f64>, u8) =
+            if b.unit == "ms" { (v.iter().map(|&a| lat_frac(a)).collect(), HEAT) } else { (v.iter().map(|a| a / top).collect(), COOL) };
+        if lh >= 12 {
+            // dużo miejsca: wykres lustrzany wokół osi
+            wave(&mut s, 4, y0 + lh / 2 - 1, pw - 10, lh / 2, &f, ramp, true);
+            wave(&mut s, 4, y0 + lh / 2, pw - 10, lh / 2, &f, ramp, false);
+        } else {
+            plot(&mut s, 4, y0, lh, &f.iter().map(|&a| (a, ramp)).collect::<Vec<_>>());
+        }
         if let Some(l) = v.last() {
             let t = |v: f64| if b.unit == "ms" { ms(v) } else { format!("{v:.0}") };
             s.right(4 + pw, y0, &format!("maks {}", t(top)), GRAY, BLACK);

@@ -205,8 +205,8 @@ pub struct Scan {
     pub max: f64,
     pub hist: [u64; 6],
     pub lat: Lat,
-    /// najgorszy czas odpowiedzi [ms] w kolejnych odcinkach ok. 60 ms
-    pub recent: std::collections::VecDeque<f64>,
+    /// (najgorszy czas odpowiedzi [ms], prędkość [B/s]) w kolejnych odcinkach ok. 60 ms
+    pub recent: std::collections::VecDeque<(f64, f64)>,
     /// (bajty, sekundy) w kolejnych odcinkach dysku
     pub graph: Vec<(u64, f64)>,
     pub temp: Option<i32>,
@@ -277,11 +277,11 @@ impl Scan {
         (self.read > 0 && self.elapsed.as_secs() >= 2)
             .then(|| self.elapsed.mul_f64(self.total.saturating_sub(self.read) as f64 / self.read as f64))
     }
-    fn pulse(&mut self, ms: f64) {
+    fn pulse(&mut self, ms: f64, speed: f64) {
         if self.recent.len() >= 400 {
             self.recent.pop_front();
         }
-        self.recent.push_back(ms);
+        self.recent.push_back((ms, speed));
     }
     fn mark(&mut self, block: u64, s: State) {
         let i = self.cell_of(block);
@@ -512,6 +512,7 @@ fn body(disk: &Disk, src: Box<dyn Source>, sh: &Mutex<Scan>, ctl: &Ctl) -> Resul
     let mut typical = 0.0f64; // ms, wygładzona typowa odpowiedź
     let (mut wb, mut ws) = (0u64, 0.0f64);
     let (mut worst, mut slot) = (0.0f64, Instant::now());
+    let (mut sb, mut st) = (0u64, 0.0); // bajty i czas odczytu w bieżącym odcinku
     for b in todo {
         r.gate()?;
         let rel = b * BLOCK;
@@ -528,9 +529,11 @@ fn body(disk: &Disk, src: Box<dyn Source>, sh: &Mutex<Scan>, ctl: &Ctl) -> Resul
                 s.hist[h] += 1;
                 s.lat.add(ms);
                 worst = worst.max(ms);
+                sb += n;
+                st += t.as_secs_f64();
                 if slot.elapsed().as_millis() >= 60 {
-                    s.pulse(worst);
-                    (worst, slot) = (0.0, Instant::now());
+                    s.pulse(worst, sb as f64 / st.max(1e-9));
+                    (worst, slot, sb, st) = (0.0, Instant::now(), 0, 0.0);
                 }
                 let g = (rel as u128 * s.graph.len() as u128 / len as u128) as usize;
                 s.graph[g].0 += n;
@@ -553,7 +556,7 @@ fn body(disk: &Disk, src: Box<dyn Source>, sh: &Mutex<Scan>, ctl: &Ctl) -> Resul
                 {
                     let mut s = sh.lock().unwrap();
                     s.pos = rel;
-                    s.pulse(1000.0);
+                    s.pulse(1000.0, 0.0);
                 }
                 let mut bad = 0;
                 r.drill(start + rel, &mut buf[..n as usize], e, &mut bad)?;

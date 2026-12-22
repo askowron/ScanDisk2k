@@ -23,6 +23,72 @@ const PALETTE: [u32; 16] = [
     0x000000, 0x0000AA, 0x00AA00, 0x00AAAA, 0xAA0000, 0xAA00AA, 0xAA5500, 0xAAAAAA, 0x555555, 0x5555FF, 0x55FF55,
     0x55FFFF, 0xFF5555, 0xFF55FF, 0xFFFF55, 0xFFFFFF,
 ];
+
+/// Gradienty zajmują indeksy od 16, po 24 odcienie; stała to numer pierwszego.
+const SHADES: u8 = 24;
+pub const HEAT: u8 = 16;
+pub const COOL: u8 = HEAT + SHADES;
+pub const ROSE: u8 = COOL + SHADES;
+pub const SKY: u8 = ROSE + SHADES;
+pub const REDS: u8 = SKY + SHADES;
+pub const AMBER: u8 = REDS + SHADES;
+pub const LEAF: u8 = AMBER + SHADES;
+const RAMPS: [[u32; 3]; 7] = [
+    [0x77CA9B, 0xCBC06C, 0xE84C4C],
+    [0x3A2FA0, 0x5F55C8, 0xC0B9F0],
+    [0x7A1280, 0xA050A4, 0xE8BCEA],
+    [0x1F6F80, 0x3FA8B8, 0x9FF0F8],
+    [0x6A2A2A, 0xC04040, 0xFF6464],
+    [0x6A5220, 0xC09A40, 0xFFD468],
+    [0x2F6A42, 0x5CA874, 0x98E8A8],
+];
+
+/// Kolory dodatkowe: (motyw klasyczny, motyw nocny).
+pub const HOLE: u8 = LEAF + SHADES;
+pub const SELECT: u8 = HOLE + 1;
+pub const TESTED: u8 = HOLE + 2;
+pub const OLIVE: u8 = HOLE + 3;
+pub const INDIGO: u8 = HOLE + 4;
+pub const BRICK: u8 = HOLE + 5;
+pub const TEXT: u8 = HOLE + 6;
+pub const LABEL: u8 = HOLE + 7;
+const EXTRA: [(u32, u32); 8] = [
+    (0x3C3C3C, 0x343434),
+    (0x0000AA, 0x4A2430),
+    (0xFFFF55, 0x7CBF90),
+    (0x7C8C5C, 0x6C7A52),
+    (0x6A6AB8, 0x5A5A9C),
+    (0xA05858, 0x8C4A4A),
+    (0xC8C8C8, 0xC8C8C8),
+    (0x8CC8A8, 0x8CC8A8),
+];
+/// Motyw nocny łagodzi jaskrawe kolory VGA.
+const NIGHT: [u32; 16] = [
+    0x000000, 0x4A62C8, 0x3F8F5C, 0x3F98A8, 0xA83838, 0x9850A0, 0xB08038, 0xB4B4B4, 0x606060, 0x7C7CE0, 0x7CD09A,
+    0x68BCCC, 0xF06068, 0xD070D0, 0xE8CC70, 0xFFFFFF,
+];
+
+/// Odcień gradientu dla wartości 0..1.
+pub fn shade(ramp: u8, v: f64) -> u8 {
+    ramp + (v.clamp(0.0, 1.0) * (SHADES - 1) as f64).round() as u8
+}
+
+fn rgb(i: u8, night: bool) -> u32 {
+    if i < HEAT {
+        return if night { NIGHT } else { PALETTE }[i as usize];
+    }
+    if i >= HOLE {
+        let (a, b) = EXTRA[(i - HOLE) as usize];
+        return if night { b } else { a };
+    }
+    let r = RAMPS[((i - HEAT) / SHADES) as usize];
+    let v = ((i - HEAT) % SHADES) as f64 / (SHADES - 1) as f64 * 2.0;
+    let (a, b, f) = if v < 1.0 { (r[0], r[1], v) } else { (r[1], r[2], v - 1.0) };
+    [16, 8, 0].iter().fold(0, |o, k| {
+        let (x, y) = ((a >> k & 255) as f64, (b >> k & 255) as f64);
+        o | ((x + (y - x) * f).round() as u32) << k
+    })
+}
 static FONT: &[u8; 4096] = include_bytes!("../assets/vga_8x16.bin");
 
 type Glyph = [u16; CH];
@@ -100,11 +166,12 @@ pub struct Screen {
     pub w: usize,
     pub h: usize,
     pub cells: Vec<Ch>,
+    pub night: bool,
 }
 
 impl Screen {
     pub fn new(w: usize, h: usize, bg: u8) -> Self {
-        Screen { w, h, cells: vec![Ch { c: ' ', fg: GRAY, bg }; w * h] }
+        Screen { w, h, cells: vec![Ch { c: ' ', fg: GRAY, bg }; w * h], night: false }
     }
     pub fn put(&mut self, x: usize, y: usize, c: char, fg: u8, bg: u8) {
         if x < self.w && y < self.h {
@@ -161,10 +228,11 @@ impl Screen {
         buf.clear();
         buf.resize(w * h, 0);
         let (s, _, _, ox, oy) = Self::layout(w, h, zoom);
+        let pal: Vec<u32> = (0..HOLE + EXTRA.len() as u8).map(|i| rgb(i, self.night)).collect();
         for (i, c) in self.cells.iter().enumerate() {
             let (cx, cy) = (i % self.w * CW, i / self.w * CH);
             let g = glyph(c.c);
-            let (fg, bg) = (PALETTE[c.fg as usize], PALETTE[c.bg as usize]);
+            let (fg, bg) = (pal[c.fg as usize], pal[c.bg as usize]);
             for (y, row) in g.iter().enumerate() {
                 for k in 0..s {
                     let py = oy + (cy + y) * s + k;
