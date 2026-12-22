@@ -1,6 +1,6 @@
 [package]
 name = "scandisk2k"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 description = "Skaner powierzchni dysków HDD/SSD w stylu ScanDiska z MS-DOS"
 license = "MIT"
