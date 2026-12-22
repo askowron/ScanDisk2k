@@ -1,0 +1,68 @@
+/* Paleta i font z programu (src/gfx.rs). Rozmiary tekstu to wielokrotności 16 px, żeby piksele fontu były równe. */
+@font-face { font-family: "ScanDisk VGA"; src: url(vga.woff2) format("woff2"); font-display: swap; }
+:root {
+  --blue: #0000aa; --gray: #aaaaaa; --yellow: #ffff55; --cyan: #55ffff; --red: #aa0000; --teal: #1f4a4a;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html { background: var(--blue); -webkit-text-size-adjust: 100%; }
+body { margin: 0 auto; max-width: 1188px; padding: 16px 18px 32px; color: #fff; font: 16px/24px "ScanDisk VGA", Consolas, monospace; -webkit-font-smoothing: none; }
+a { color: var(--yellow); text-underline-offset: 4px; }
+:focus-visible { outline: 2px solid var(--yellow); outline-offset: 3px; }
+h1, h2, h3 { font-size: 16px; font-weight: normal; margin: 0; }
+p { margin: 0 0 16px; max-width: 72ch; }
+img { display: block; width: 100%; height: auto; }
+
+.bar { display: flex; justify-content: space-between; gap: 18px; border-bottom: 1px solid var(--cyan); padding-bottom: 8px; }
+.bar nav { display: flex; gap: 18px; }
+
+.intro { padding: 48px 0 40px; }
+.intro h1 { font-size: 48px; line-height: 56px; max-width: 30ch; margin-bottom: 24px; text-wrap: balance; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 27px; margin-top: 24px; }
+.button { background: #000; color: #fff; padding: 12px 18px; text-decoration: none; box-shadow: 9px 8px 0 #000055; }
+.button::before { content: "► " / ""; }
+.button::after { content: " ◄" / ""; }
+.button:hover { background: var(--yellow); color: #000; }
+.button:active { transform: translate(9px, 8px); box-shadow: none; }
+
+/* okno DOS: podwójna krawędź i twardy cień */
+.window { background: var(--gray); color: #000; border: 1px solid var(--gray); outline: 1px solid #fff; outline-offset: -7px; padding: 16px 18px 18px; margin: 0 18px 64px 0; box-shadow: 18px 16px 0 #000; }
+.window > h2 { text-align: center; color: #000; background: var(--gray); width: fit-content; margin: -20px auto 16px; padding: 0 9px; position: relative; top: 2px; }
+.window a { color: var(--blue); }
+.window h3 { color: var(--blue); }
+
+.scan { display: grid; grid-template-columns: minmax(0, 1fr) 243px; gap: 18px; }
+.scan canvas { display: block; width: 100%; height: 320px; background: #000; }
+.scan dl { margin: 0; display: grid; grid-template-columns: 1fr auto; align-content: start; }
+.scan dd { margin: 0; text-align: right; }
+.scan dt.bad, .scan dd.bad { color: var(--red); }
+.legend { list-style: none; margin: 24px 0 0; padding: 0; }
+.legend i { display: inline-block; width: 9px; height: 16px; margin-right: 9px; vertical-align: -3px; }
+.progress { display: flex; gap: 18px; margin-top: 16px; }
+.progress span { width: 13ch; flex: none; }
+.progress div { flex: 1; height: 16px; margin-top: 4px; background: #555; }
+.progress b { display: block; height: 100%; width: 100%; background: var(--yellow); transform-origin: left; }
+
+.screens { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 48px 36px; margin: 0 0 72px; }
+.screens figure { margin: 0; }
+.screens figure:first-child { grid-column: 1 / -1; }
+.screens img { border: 1px solid var(--cyan); }
+.screens figcaption { padding-top: 12px; max-width: 72ch; }
+.screens strong { font-weight: normal; color: var(--yellow); }
+
+.facts { display: grid; grid-template-columns: 1fr 1fr; gap: 24px 36px; }
+.facts p { margin-bottom: 0; }
+code { font: inherit; }
+.window code { color: #000; }
+pre { background: #000; color: var(--gray); font: inherit; padding: 16px 18px; margin: 0 0 64px; overflow-x: auto; }
+pre b { font-weight: normal; color: #fff; }
+.section { font-size: 32px; line-height: 40px; margin-bottom: 24px; }
+footer { border-top: 1px solid var(--cyan); padding-top: 16px; }
+
+@media (max-width: 760px) {
+  .intro { padding: 32px 0; }
+  .intro h1 { font-size: 32px; line-height: 40px; }
+  .scan, .screens, .facts { grid-template-columns: minmax(0, 1fr); }
+  .scan canvas { height: 240px; }
+  .window { margin-right: 9px; box-shadow: 9px 8px 0 #000; }
+}

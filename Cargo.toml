@@ -2,6 +2,11 @@
 name = "scandisk2k"
 version = "0.1.0"
 edition = "2024"
+description = "Skaner powierzchni dysków HDD/SSD w stylu ScanDiska z MS-DOS"
+license = "MIT"
+repository = "https://github.com/askowron/ScanDisk2k"
+homepage = "https://askowron.github.io/ScanDisk2k/"
+publish = false
 
 [dependencies]
 minifb = { version = "0.29.1", default-features = false }

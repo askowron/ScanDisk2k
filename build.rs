@@ -34,7 +34,7 @@ fn main() {
     std::fs::write(&path, ico).unwrap();
     let mut r = winresource::WindowsResource::new();
     r.set_icon(path.to_str().unwrap());
-    r.set("ProductName", "ScanDisk 2k").set("FileDescription", "ScanDisk 2k - skaner powierzchni dysku");
+    r.set("ProductName", "ScanDisk 2k").set("FileDescription", "ScanDisk 2k - skaner powierzchni dysku").set("LegalCopyright", "© 2026 Adam Skowroński, MIT");
     r.set_manifest(
         r#"<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
 <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3"><security><requestedPrivileges>

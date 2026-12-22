@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ScanDisk 2k: disk surface scanner for Windows</title>
+<meta name="description" content="Checks every sector of an HDD or SSD and writes nothing to it. Looks like ScanDisk from MS-DOS. Free and open source.">
+<meta name="theme-color" content="#0000aa">
+<meta property="og:title" content="ScanDisk 2k: disk surface scanner for Windows">
+<meta property="og:description" content="Checks every sector of an HDD or SSD and writes nothing to it. Looks like ScanDisk from MS-DOS. Free and open source.">
+<meta property="og:image" content="https://askowron.github.io/ScanDisk2k/img/skan.png">
+<link rel="icon" href="../icon.svg">
+<link rel="canonical" href="https://askowron.github.io/ScanDisk2k/en/">
+<link rel="alternate" hreflang="pl" href="https://askowron.github.io/ScanDisk2k/">
+<link rel="alternate" hreflang="en" href="https://askowron.github.io/ScanDisk2k/en/">
+<link rel="preload" href="../vga.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="../style.css">
+<script src="../scan.js" defer></script>
+</head>
+<body>
+<header class="bar"><span>ScanDisk 2k</span><nav><a href="https://github.com/askowron/ScanDisk2k">GitHub</a><a href="../" hreflang="pl" lang="pl">Polski</a></nav></header>
+<main>
+  <section class="intro">
+    <h1>Checks every sector of your disk. Writes nothing to it.</h1>
+    <p>ScanDisk 2k finds damaged and weakening areas on HDDs and SSDs. It looks like ScanDisk from MS-DOS and runs on Windows 10 and 11. The interface is in Polish.</p>
+    <div class="actions"><a class="button" href="https://github.com/askowron/ScanDisk2k/releases/latest/download/scandisk2k-win-x64.zip">Download for Windows</a><span>A single exe, no installation. Free, MIT licence.</span></div>
+  </section>
+
+  <section class="window">
+    <h2>Surface scan</h2>
+    <div class="scan">
+      <canvas role="img" aria-label="Map of a demo disk being scanned, with a few damaged areas"></canvas>
+      <div>
+        <dl>
+          <dt>sectors</dt><dd>8 388 608</dd>
+          <dt>tested</dt><dd id="tested">8 388 608</dd>
+          <dt class="bad">bad</dt><dd class="bad" id="bad">0</dd>
+        </dl>
+        <ul class="legend">
+          <li><i style="background:#55ffff"></i>used</li>
+          <li><i style="background:#1f4a4a"></i>free</li>
+          <li><i style="background:#ffff55"></i>tested</li>
+          <li><i style="background:#ff55ff"></i>slow read</li>
+          <li><i style="background:#aa0000"></i>damaged</li>
+        </ul>
+      </div>
+    </div>
+    <div class="progress"><span><span id="percent">100%</span> complete</span><div><b id="fill"></b></div></div>
+  </section>
+
+  <h2 class="section">What you will see</h2>
+  <section class="screens">
+    <figure><img src="../img/skan.png" width="1440" height="1056" alt="Scan screen: disk map, legend, speed and recent errors"><figcaption><strong>Disk map</strong><br>Each cell is a piece of the disk. Pink cells answered slowly, and cells marked B could not be read after three retries.</figcaption></figure>
+    <figure><img src="../img/profil-noc.png" width="1440" height="1056" loading=lazy alt="Speed profile and response time distribution in the night theme"><figcaption><strong>Speed profile</strong><br>Speed across the whole disk and the spread of response times. Shown in the night theme, toggled with the K key.</figcaption></figure>
+    <figure><img src="../img/wynik.png" width="1440" height="1056" loading=lazy alt="Scan result window advising the user to back up their data"><figcaption><strong>Result</strong><br>A verdict, the number of bad sectors and the files sitting on them. You can save a report to Documents.</figcaption></figure>
+    <figure><img src="../img/smart.png" width="1440" height="1056" loading=lazy alt="S.M.A.R.T. screen with a disk health index"><figcaption><strong>S.M.A.R.T. health</strong><br>Reallocated and pending sectors, temperature, power-on hours. The 0-100 index is the program's own estimate, not the manufacturer's.</figcaption></figure>
+    <figure><img src="../img/testy.png" width="1440" height="1056" loading=lazy alt="Results of six performance and stability tests"><figcaption><strong>Tests</strong><br>Sequential and random reads, head movement, stability under load, and whether data read twice matches.</figcaption></figure>
+  </section>
+
+  <section class="window">
+    <h2>Before you start</h2>
+    <div class="facts">
+      <div><h3>Full, used or quick</h3><p>Full reads every sector. Used skips free space. Quick takes 8000 samples and can miss isolated errors.</p></div>
+      <div><h3>Any file system</h3><p>The scan reads sectors below the file system, so it works with NTFS, ext4, Btrfs, APFS, BitLocker and others.</p></div>
+      <div><h3>It does not repair disks</h3><p>If it finds errors, back up your data first. Then run a tool such as chkdsk, or replace the disk.</p></div>
+      <div><h3>Administrator rights</h3><p>Windows requires them to read a whole disk, and the program asks for them itself. The exe is not signed, so SmartScreen may show a warning.</p></div>
+    </div>
+  </section>
+
+  <h2 class="section">Running it</h2>
+  <p>No suspicious disk at hand? Demo mode shows everything on a made-up one.</p>
+<pre><b>scandisk2k.exe</b>                      disks in this computer
+<b>scandisk2k.exe --demo</b>               demo disk with errors
+<b>scandisk2k.exe --image disk.img</b>     disk image file</pre>
+</main>
+<footer><p>© 2026 Adam Skowroński. <a href="https://github.com/askowron/ScanDisk2k/blob/main/LICENSE">MIT licence</a>, <a href="https://github.com/askowron/ScanDisk2k/blob/main/THIRD-PARTY-LICENSES.txt">third-party licences</a>, <a href="https://github.com/askowron/ScanDisk2k/issues">report a bug</a>. ScanDisk 2k is not a Microsoft product.</p></footer>
+</body>
+</html>
